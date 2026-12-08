@@ -5,15 +5,38 @@ on:
     branches:
       - main
   pull_request:
+  schedule:
+    # If it's Sunday, it's Meet the Press.
+    - cron: '30 15 * * 0' # 10:30 EST
+    - cron: '30 14 * * 0' # 10:30 EDT
 
 jobs:
+  gate:
+    name: Check schedule
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          # Scheduled runs fire at two UTC times to cover DST; only proceed when it is 10 a.m. in New York.
+          if [ "$EVENT_NAME" != "schedule" ] || [ "$(TZ=America/New_York date +%H)" = "10" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   wordpress:
     name: WordPress ${{ matrix.wordpress }}
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        wordpress: ['latest', 'trunk']
+        wordpress: ['previous', 'latest', 'trunk']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -38,6 +61,22 @@ jobs:
       - name: Target WordPress trunk
         if: matrix.wordpress == 'trunk'
         run: echo '{"core":"WordPress/WordPress#master"}' > .wp-env.override.json
+
+      - name: Target previous WordPress major release
+        if: matrix.wordpress == 'previous'
+        run: |
+          # Resolve the newest point release of the major branch before the current one (e.g. 7.0.x when 7.1 is latest).
+          version=$(curl -fsSL https://api.wordpress.org/core/stable-check/1.0/ | jq -r '
+            keys
+            | map(select(test("^[0-9]+\\.[0-9]+(\\.[0-9]+)?$")))
+            | map({ version: ., branch: (split(".")[0:2] | join(".")) })
+            | group_by(.branch)
+            | map({ branch: .[0].branch, latest: (map(.version) | sort_by(split(".") | map(tonumber)) | last) })
+            | sort_by(.branch | split(".") | map(tonumber))
+            | .[-2].latest
+          ')
+          echo "Testing against WordPress ${version}"
+          echo "{\"core\":\"https://wordpress.org/wordpress-${version}.zip\"}" > .wp-env.override.json
 
       - name: Start WordPress
         run: npx wp-env start
