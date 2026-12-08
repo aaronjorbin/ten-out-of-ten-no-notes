@@ -1,0 +1,37 @@
+name: Update WordPress.org readme and assets
+
+# Between releases, pushes readme.txt and .wordpress-org/ (banners, icons,
+# screenshots) changes on main to WordPress.org. If anything else differs from
+# the released plugin, the action deploys nothing: that needs a tagged release.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - readme.txt
+      - .wordpress-org/**
+      - .github/workflows/asset-update.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wordpress-org-svn
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update readme and assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Subversion
+        run: sudo apt-get update && sudo apt-get install -y subversion
+
+      - name: Update readme and assets
+        uses: 10up/action-wordpress-plugin-asset-update@2480306f6f693672726d08b5917ea114cb2825f7 # 2.2.0
+        env:
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+          SLUG: ten-out-of-ten-no-notes

@@ -1,0 +1,47 @@
+name: Deploy to WordPress.org
+
+# Pushing a tag commits that tag to the WordPress.org plugin repository as
+# trunk + tags/<tag>. The tag name is the version: push `1.2.0`, not `v1.2.0`
+# or `1.2`, so it matches the plugin header and the readme's Stable tag.
+on:
+  push:
+    tags:
+      - '*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wordpress-org-svn
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy tag to WordPress.org
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the tag matches the plugin version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          header="$(sed -n 's/^ \* Version:[[:space:]]*//p' ten-out-of-ten-no-notes.php)"
+          stable="$(sed -n 's/^Stable tag:[[:space:]]*//p' readme.txt)"
+          echo "Tag: $TAG / plugin header: $header / readme Stable tag: $stable"
+          if [ "$TAG" != "$header" ] || [ "$TAG" != "$stable" ]; then
+            echo "::error::Tag $TAG must match the plugin header Version ($header) and the readme Stable tag ($stable)."
+            exit 1
+          fi
+
+      - name: Install Subversion
+        run: sudo apt-get update && sudo apt-get install -y subversion
+
+      # Excludes everything marked export-ignore in .gitattributes and copies
+      # .wordpress-org/ to the top-level SVN assets directory.
+      - name: Deploy
+        uses: 10up/action-wordpress-plugin-deploy@54bd289b8525fd23a5c365ec369185f2966529c2 # 2.3.0
+        env:
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+          SLUG: ten-out-of-ten-no-notes
